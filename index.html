@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expense & Income Ledger — Notepad & Excel Manager</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .font-mono-ledger { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden transform transition-all duration-200">
+    <div class="bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2">
+      <span id="toast-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toast-msg">Saved</span>
+    </div>
+  </div>
+
+  <!-- Confirmation / Edit Modal -->
+  <div id="modal-backdrop" class="fixed inset-0 z-40 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200">
+      <h3 id="modal-title" class="text-lg font-semibold text-slate-900 mb-2">Confirm Action</h3>
+      <p id="modal-desc" class="text-sm text-slate-600 mb-5"></p>
+      <div id="modal-edit-fields" class="hidden space-y-3 mb-5">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Type</label>
+            <select id="edit-type" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="expense">Expense</option>
+              <option value="income">Income</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Date</label>
+            <input id="edit-date" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Category</label>
+            <select id="edit-category" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Amount</label>
+            <input id="edit-amount" type="number" step="0.01" min="0.01" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Payment Method</label>
+          <select id="edit-method" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="UPI">UPI</option>
+            <option value="Cash">Cash</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+            <option value="Card">Card</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Description</label>
+          <input id="edit-desc" type="text" maxlength="100" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2.5">
+        <button id="modal-cancel" type="button" class="px-4 py-2 rounded-lg text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Cancel</button>
+        <button id="modal-confirm" type="button" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-xs">₹</div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Expense & Income Ledger</h1>
+          <p class="text-xs text-slate-500">Submit entries & save to Excel (.xlsx) or Notepad (.txt)</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="currency-select" aria-label="Currency" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="₹">₹ INR</option>
+          <option value="$">$ USD</option>
+          <option value="€">€ EUR</option>
+          <option value="£">£ GBP</option>
+        </select>
+
+        <button id="btn-export-xlsx" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition shadow-xs">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
+          Save Excel (.xlsx)
+        </button>
+
+        <button id="btn-export-txt" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900 transition shadow-xs">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Save Notepad (.txt)
+        </button>
+
+        <button id="btn-export-csv" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition">
+          CSV
+        </button>
+
+        <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition cursor-pointer">
+          Import CSV
+          <input id="input-import-csv" type="file" accept=".csv" class="hidden" />
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- KPI Summary Row -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Income</p>
+        <p id="kpi-income" class="text-xl sm:text-2xl font-bold text-emerald-600 mt-1">₹0.00</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Expenses</p>
+        <p id="kpi-expense" class="text-xl sm:text-2xl font-bold text-rose-600 mt-1">₹0.00</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Net Balance</p>
+        <p id="kpi-balance" class="text-xl sm:text-2xl font-bold text-slate-900 mt-1">₹0.00</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+        <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Entries</p>
+        <p id="kpi-count" class="text-xl sm:text-2xl font-bold text-indigo-600 mt-1">0</p>
+      </div>
+    </section>
+
+    <!-- Main Grid: Form + Workspace -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Left: Data Entry Form -->
+      <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+        <h2 class="text-base font-semibold text-slate-900 mb-4">Add New Entry</h2>
+        <form id="entry-form" class="space-y-4">
+          <!-- Type Toggle -->
+          <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+            <button id="type-btn-expense" type="button" class="py-2 rounded-lg text-sm font-semibold transition bg-white text-rose-600 shadow-xs">Expense</button>
+            <button id="type-btn-income" type="button" class="py-2 rounded-lg text-sm font-semibold transition text-slate-600 hover:text-slate-900">Income</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="entry-date" class="block text-xs font-medium text-slate-600 mb-1">Date</label>
+              <input id="entry-date" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label for="entry-amount" class="block text-xs font-medium text-slate-600 mb-1">Amount</label>
+              <input id="entry-amount" type="number" step="0.01" min="0.01" placeholder="0.00" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="entry-category" class="block text-xs font-medium text-slate-600 mb-1">Category</label>
+              <select id="entry-category" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            </div>
+            <div>
+              <label for="entry-method" class="block text-xs font-medium text-slate-600 mb-1">Method</label>
+              <select id="entry-method" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="UPI">UPI</option>
+                <option value="Cash">Cash</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Card">Card</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="entry-desc" class="block text-xs font-medium text-slate-600 mb-1">Description / Note</label>
+            <input id="entry-desc" type="text" maxlength="100" placeholder="e.g. Groceries, Monthly Salary, Electricity Bill" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm transition shadow-xs">
+            Submit Entry
+          </button>
+        </form>
+
+        <div class="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>Auto-saved in browser</span>
+          <button id="btn-clear-all" type="button" class="text-rose-600 hover:text-rose-700 font-medium">Clear All Data</button>
+        </div>
+      </div>
+
+      <!-- Right: Tabs (Ledger Table / Notepad Preview / Charts) -->
+      <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        <!-- Tab Bar -->
+        <div class="border-b border-slate-200 px-5 pt-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex gap-1">
+            <button id="tab-btn-ledger" type="button" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600 transition">Excel / Table View</button>
+            <button id="tab-btn-notepad" type="button" class="px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">Notepad (.txt) View</button>
+            <button id="tab-btn-charts" type="button" class="px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">Charts</button>
+          </div>
+        </div>
+
+        <!-- Date Range Filter Bar (applies to View & Exports) -->
+        <div class="bg-slate-50/80 border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="text-xs font-semibold text-slate-600 uppercase tracking-wider">Date Period:</span>
+            <div class="flex items-center gap-1.5">
+              <label for="filter-date-from" class="text-xs text-slate-500">From</label>
+              <input id="filter-date-from" type="date" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="flex items-center gap-1.5">
+              <label for="filter-date-to" class="text-xs text-slate-500">To</label>
+              <input id="filter-date-to" type="date" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <button id="btn-clear-dates" type="button" class="hidden px-2.5 py-1.5 rounded-lg text-xs font-medium text-indigo-600 hover:bg-indigo-50 transition">Clear Dates</button>
+          </div>
+          <span id="date-period-badge" class="text-xs font-medium text-slate-500">Showing &amp; exporting: All Dates</span>
+        </div>
+
+        <!-- Tab 1: Ledger Table -->
+        <div id="tab-panel-ledger" class="p-5 space-y-4">
+          <div class="flex flex-wrap gap-2.5 items-center justify-between">
+            <input id="filter-search" type="search" placeholder="Search description or category..." class="flex-1 min-w-[180px] rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <select id="filter-type" aria-label="Filter by type" class="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="all">All Types</option>
+              <option value="expense">Expenses Only</option>
+              <option value="income">Income Only</option>
+            </select>
+            <select id="filter-sort" aria-label="Sort entries" class="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="date-desc">Newest First</option>
+              <option value="date-asc">Oldest First</option>
+              <option value="amount-desc">Highest Amount</option>
+              <option value="amount-asc">Lowest Amount</option>
+            </select>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                  <th class="py-3 px-3.5">Date</th>
+                  <th class="py-3 px-3.5">Type</th>
+                  <th class="py-3 px-3.5">Category</th>
+                  <th class="py-3 px-3.5">Description</th>
+                  <th class="py-3 px-3.5">Method</th>
+                  <th class="py-3 px-3.5 text-right">Amount</th>
+                  <th class="py-3 px-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="empty-state" class="hidden text-center py-10 text-slate-500 text-sm">
+            No matching entries yet. Add your first expense or income on the left!
+          </div>
+        </div>
+
+        <!-- Tab 2: Notepad (.txt) View -->
+        <div id="tab-panel-notepad" class="hidden p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-slate-500">Live plain-text Notepad format — ready to copy or download as <code class="bg-slate-100 px-1.5 py-0.5 rounded">.txt</code></p>
+            <div class="flex gap-2">
+              <button id="btn-copy-notepad" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition">Copy Text</button>
+              <button id="btn-download-notepad-tab" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white transition">Download .txt</button>
+            </div>
+          </div>
+          <textarea id="notepad-preview" readonly rows="16" class="w-full font-mono-ledger text-xs sm:text-sm bg-slate-900 text-emerald-300 p-4 rounded-xl border border-slate-800 focus:outline-none leading-relaxed"></textarea>
+        </div>
+
+        <!-- Tab 3: Charts -->
+        <div id="tab-panel-charts" class="hidden p-5">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="border border-slate-200 rounded-xl p-4">
+              <h3 class="text-sm font-semibold text-slate-800 mb-3">Expenses by Category</h3>
+              <div class="relative h-72">
+                <canvas id="chart-category"></canvas>
+              </div>
+            </div>
+            <div class="border border-slate-200 rounded-xl p-4">
+              <h3 class="text-sm font-semibold text-slate-800 mb-3">Income vs Expenses</h3>
+              <div class="relative h-72">
+                <canvas id="chart-overview"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'expense_income_ledger_v1';
+      const CURRENCY_KEY = 'expense_income_currency_v1';
+
+      const CATEGORIES = {
+        expense: ['Food & Dining', 'Groceries', 'Rent & Utilities', 'Transport', 'Shopping', 'Health', 'Bills & Recharge', 'Entertainment', 'Other'],
+        income: ['Salary', 'Business', 'Freelance', 'Investment', 'Gift', 'Refund', 'Other']
+      };
+
+      const SAMPLE_ENTRIES = [
+        { id: 'sample-1', type: 'income', date: '2026-12-01', category: 'Salary', desc: 'Monthly Salary', method: 'Bank Transfer', amount: 45000 },
+        { id: 'sample-2', type: 'expense', date: '2026-12-03', category: 'Groceries', desc: 'Weekly vegetables & groceries', method: 'UPI', amount: 1850 },
+        { id: 'sample-3', type: 'expense', date: '2026-12-05', category: 'Rent & Utilities', desc: 'Electricity bill', method: 'UPI', amount: 1420 },
+        { id: 'sample-4', type: 'expense', date: '2026-12-07', category: 'Transport', desc: 'Petrol refill', method: 'Card', amount: 1200 }
+      ];
+
+      let entries = [];
+      let currency = '₹';
+      let currentType = 'expense';
+      let activeTab = 'ledger';
+      let categoryChart = null;
+      let overviewChart = null;
+      let modalAction = null;
+      let editingId = null;
+
+      // DOM elements
+      const el = (id) => document.getElementById(id);
+      const currencySelect = el('currency-select');
+      const entryDate = el('entry-date');
+      const entryAmount = el('entry-amount');
+      const entryCategory = el('entry-category');
+      const entryMethod = el('entry-method');
+      const entryDesc = el('entry-desc');
+      const typeBtnExpense = el('type-btn-expense');
+      const typeBtnIncome = el('type-btn-income');
+
+      function loadState() {
+        try {
+          const savedCurrency = localStorage.getItem(CURRENCY_KEY);
+          if (savedCurrency) currency = savedCurrency;
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) entries = parsed;
+          } else {
+            entries = [...SAMPLE_ENTRIES];
+            saveState();
+          }
+        } catch (e) {
+          entries = [...SAMPLE_ENTRIES];
+        }
+        currencySelect.value = currency;
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+          localStorage.setItem(CURRENCY_KEY, currency);
+        } catch (e) {
+          // Ignore storage quota errors in restricted frames
+        }
+      }
+
+      function showToast(msg, isError = false) {
+        const toast = el('toast');
+        el('toast-msg').textContent = msg;
+        el('toast-dot').className = 'w-2 h-2 rounded-full ' + (isError ? 'bg-rose-400' : 'bg-emerald-400');
+        toast.classList.remove('hidden');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => toast.classList.add('hidden'), 2400);
+      }
+
+      function formatMoney(num) {
+        const val = Number(num) || 0;
+        const abs = Math.abs(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return (val < 0 ? '-' : '') + currency + abs;
+      }
+
+      function populateCategories(selectEl, type, selectedVal) {
+        selectEl.innerHTML = '';
+        CATEGORIES[type].forEach((cat) => {
+          const opt = document.createElement('option');
+          opt.value = cat;
+          opt.textContent = cat;
+          if (cat === selectedVal) opt.selected = true;
+          selectEl.appendChild(opt);
+        });
+      }
+
+      function setEntryType(type) {
+        currentType = type;
+        if (type === 'expense') {
+          typeBtnExpense.className = 'py-2 rounded-lg text-sm font-semibold transition bg-white text-rose-600 shadow-xs';
+          typeBtnIncome.className = 'py-2 rounded-lg text-sm font-semibold transition text-slate-600 hover:text-slate-900';
+        } else {
+          typeBtnIncome.className = 'py-2 rounded-lg text-sm font-semibold transition bg-white text-emerald-600 shadow-xs';
+          typeBtnExpense.className = 'py-2 rounded-lg text-sm font-semibold transition text-slate-600 hover:text-slate-900';
+        }
+        populateCategories(entryCategory, type);
+      }
+
+      function getDateRange() {
+        return {
+          from: el('filter-date-from').value,
+          to: el('filter-date-to').value
+        };
+      }
+
+      function getPeriodLabel() {
+        const { from, to } = getDateRange();
+        if (from && to) return `${from} to ${to}`;
+        if (from) return `From ${from}`;
+        if (to) return `Up to ${to}`;
+        return 'All Dates';
+      }
+
+      function getPeriodSlug() {
+        const { from, to } = getDateRange();
+        if (from && to) return `${from}_to_${to}`;
+        if (from) return `from_${from}`;
+        if (to) return `upto_${to}`;
+        return new Date().toISOString().slice(0, 10);
+      }
+
+      function getDateScopedEntries() {
+        const { from, to } = getDateRange();
+        return entries.filter((item) => {
+          if (from && item.date < from) return false;
+          if (to && item.date > to) return false;
+          return true;
+        });
+      }
+
+      function getFilteredEntries() {
+        const q = el('filter-search').value.trim().toLowerCase();
+        const typeFilter = el('filter-type').value;
+        const sort = el('filter-sort').value;
+
+        let list = getDateScopedEntries().filter((item) => {
+          if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+          if (q && !item.desc.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) return false;
+          return true;
+        });
+
+        list.sort((a, b) => {
+          if (sort === 'date-desc') return b.date.localeCompare(a.date);
+          if (sort === 'date-asc') return a.date.localeCompare(b.date);
+          if (sort === 'amount-desc') return b.amount - a.amount;
+          if (sort === 'amount-asc') return a.amount - b.amount;
+          return 0;
+        });
+        return list;
+      }
+
+      function computeTotals() {
+        let income = 0;
+        let expense = 0;
+        const scoped = getDateScopedEntries();
+        scoped.forEach((e) => {
+          if (e.type === 'income') income += Number(e.amount) || 0;
+          else expense += Number(e.amount) || 0;
+        });
+        return { income, expense, balance: income - expense, count: scoped.length };
+      }
+
+      function renderKPIs() {
+        const { income, expense, balance, count } = computeTotals();
+        el('kpi-income').textContent = formatMoney(income);
+        el('kpi-expense').textContent = formatMoney(expense);
+        const balEl = el('kpi-balance');
+        balEl.textContent = formatMoney(balance);
+        balEl.className = 'text-xl sm:text-2xl font-bold mt-1 ' + (balance >= 0 ? 'text-slate-900' : 'text-rose-600');
+        el('kpi-count').textContent = String(count);
+        document.querySelector('header .bg-indigo-600').textContent = currency;
+
+        const { from, to } = getDateRange();
+        const hasRange = Boolean(from || to);
+        el('btn-clear-dates').classList.toggle('hidden', !hasRange);
+        el('date-period-badge').textContent = `Showing & exporting: ${getPeriodLabel()} (${count} ${count === 1 ? 'entry' : 'entries'})`;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderTable() {
+        const tbody = el('ledger-tbody');
+        const emptyState = el('empty-state');
+        const list = getFilteredEntries();
+
+        if (list.length === 0) {
+          tbody.innerHTML = '';
+          emptyState.classList.remove('hidden');
+          return;
+        }
+        emptyState.classList.add('hidden');
+
+        tbody.innerHTML = list.map((item) => {
+          const isIncome = item.type === 'income';
+          const badge = isIncome
+            ? '<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Income</span>'
+            : '<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">Expense</span>';
+          const amtClass = isIncome ? 'text-emerald-600 font-semibold' : 'text-rose-600 font-semibold';
+          const sign = isIncome ? '+' : '-';
+
+          return `
+            <tr class="hover:bg-slate-50 transition">
+              <td class="py-3 px-3.5 text-slate-600 whitespace-nowrap">${escapeHtml(item.date)}</td>
+              <td class="py-3 px-3.5 whitespace-nowrap">${badge}</td>
+              <td class="py-3 px-3.5 text-slate-700 whitespace-nowrap">${escapeHtml(item.category)}</td>
+              <td class="py-3 px-3.5 text-slate-900 font-medium">${escapeHtml(item.desc)}</td>
+              <td class="py-3 px-3.5 text-slate-500 whitespace-nowrap">${escapeHtml(item.method)}</td>
+              <td class="py-3 px-3.5 text-right whitespace-nowrap ${amtClass}">${sign}${escapeHtml(formatMoney(item.amount))}</td>
+              <td class="py-3 px-3.5 text-right whitespace-nowrap">
+                <button type="button" data-action="edit" data-id="${escapeHtml(item.id)}" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 mr-2.5">Edit</button>
+                <button type="button" data-action="delete" data-id="${escapeHtml(item.id)}" class="text-xs font-medium text-rose-600 hover:text-rose-800">Delete</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      function buildNotepadText() {
+        const { income, expense, balance, count } = computeTotals();
+        const sorted = [...getDateScopedEntries()].sort((a, b) => a.date.localeCompare(b.date));
+        const lines = [
+          '========================================================================',
+          '                       EXPENSE & INCOME LEDGER                          ',
+          '========================================================================',
+          `Period    : ${getPeriodLabel()}`,
+          `Generated : ${new Date().toLocaleString()}`,
+          `Entries   : ${count}`,
+          `Income    : ${formatMoney(income)}`,
+          `Expenses  : ${formatMoney(expense)}`,
+          `Balance   : ${formatMoney(balance)}`,
+          '------------------------------------------------------------------------',
+          'DATE       | TYPE    | CATEGORY          | METHOD        | AMOUNT       | DESCRIPTION',
+          '------------------------------------------------------------------------'
+        ];
+
+        if (sorted.length === 0) {
+          lines.push('(No entries recorded yet)');
+        } else {
+          sorted.forEach((e) => {
+            const d = e.date.padEnd(10, ' ');
+            const t = (e.type === 'income' ? 'INCOME' : 'EXPENSE').padEnd(7, ' ');
+            const c = e.category.slice(0, 17).padEnd(17, ' ');
+            const m = e.method.slice(0, 13).padEnd(13, ' ');
+            const amt = ((e.type === 'income' ? '+' : '-') + formatMoney(e.amount)).padStart(12, ' ');
+            lines.push(`${d} | ${t} | ${c} | ${m} | ${amt} | ${e.desc}`);
+          });
+        }
+
+        lines.push('========================================================================');
+        return lines.join('\n');
+      }
+
+      function renderNotepad() {
+        el('notepad-preview').value = buildNotepadText();
+      }
+
+      function renderCharts() {
+        if (activeTab !== 'charts' || typeof Chart === 'undefined') return;
+
+        // 1. Expenses by Category
+        const catMap = {};
+        getDateScopedEntries().filter((e) => e.type === 'expense').forEach((e) => {
+          catMap[e.category] = (catMap[e.category] || 0) + Number(e.amount);
+        });
+        const catLabels = Object.keys(catMap);
+        const catData = Object.values(catMap);
+
+        const ctxCat = el('chart-category').getContext('2d');
+        if (categoryChart) categoryChart.destroy();
+        categoryChart = new Chart(ctxCat, {
+          type: 'doughnut',
+          data: {
+            labels: catLabels.length ? catLabels : ['No Expenses'],
+            datasets: [{
+              data: catData.length ? catData : [1],
+              backgroundColor: catData.length
+                ? ['#e11d48', '#f97316', '#eab308', '#6366f1', '#0ea5e9', '#14b8a6', '#8b5cf6', '#ec4899', '#64748b']
+                : ['#e2e8f0']
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }
+          }
+        });
+
+        // 2. Income vs Expense Overview
+        const { income, expense } = computeTotals();
+        const ctxOver = el('chart-overview').getContext('2d');
+        if (overviewChart) overviewChart.destroy();
+        overviewChart = new Chart(ctxOver, {
+          type: 'bar',
+          data: {
+            labels: ['Income', 'Expenses'],
+            datasets: [{
+              label: `Amount (${currency})`,
+              data: [income, expense],
+              backgroundColor: ['#10b981', '#f43f5e'],
+              borderRadius: 8
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true } }
+          }
+        });
+      }
+
+      function renderAll() {
+        renderKPIs();
+        renderTable();
+        renderNotepad();
+        renderCharts();
+      }
+
+      function switchTab(tab) {
+        activeTab = tab;
+        const tabs = ['ledger', 'notepad', 'charts'];
+        tabs.forEach((t) => {
+          const btn = el(`tab-btn-${t}`);
+          const panel = el(`tab-panel-${t}`);
+          if (t === tab) {
+            btn.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600 transition';
+            panel.classList.remove('hidden');
+          } else {
+            btn.className = 'px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition';
+            panel.classList.add('hidden');
+          }
+        });
+        if (tab === 'charts') renderCharts();
+      }
+
+      // Downloads
+      function downloadBlob(content, filename, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      function exportNotepad() {
+        const scoped = getDateScopedEntries();
+        if (scoped.length === 0) {
+          showToast('No entries in selected date period', true);
+          return;
+        }
+        downloadBlob(buildNotepadText(), `expense_income_ledger_${getPeriodSlug()}.txt`, 'text/plain;charset=utf-8');
+        showToast(`Saved Notepad (.txt) for ${getPeriodLabel()}`);
+      }
+
+      function exportCSV() {
+        const scoped = getDateScopedEntries();
+        if (scoped.length === 0) {
+          showToast('No entries in selected date period', true);
+          return;
+        }
+        const rows = [['Date', 'Type', 'Category', 'Description', 'Method', 'Amount']];
+        scoped.forEach((e) => {
+          rows.push([
+            e.date,
+            e.type,
+            `"${e.category.replace(/"/g, '""')}"`,
+            `"${e.desc.replace(/"/g, '""')}"`,
+            `"${e.method.replace(/"/g, '""')}"`,
+            e.amount
+          ]);
+        });
+        downloadBlob(rows.map((r) => r.join(',')).join('\n'), `expense_income_ledger_${getPeriodSlug()}.csv`, 'text/csv;charset=utf-8');
+        showToast(`Saved CSV for ${getPeriodLabel()}`);
+      }
+
+      function exportExcel() {
+        const scoped = getDateScopedEntries();
+        if (scoped.length === 0) {
+          showToast('No entries in selected date period', true);
+          return;
+        }
+        if (typeof XLSX === 'undefined') {
+          exportCSV();
+          return;
+        }
+        const { income, expense, balance, count } = computeTotals();
+        const txRows = scoped.map((e) => ({
+          Date: e.date,
+          Type: e.type === 'income' ? 'Income' : 'Expense',
+          Category: e.category,
+          Description: e.desc,
+          Method: e.method,
+          Amount: Number(e.amount)
+        }));
+        const summaryRows = [
+          { Metric: 'Period', Value: getPeriodLabel() },
+          { Metric: 'Total Income', Value: income },
+          { Metric: 'Total Expenses', Value: expense },
+          { Metric: 'Net Balance', Value: balance },
+          { Metric: 'Total Entries', Value: count }
+        ];
+        const wb = XLSX.utils.book_new();
+        const wsTx = XLSX.utils.json_to_sheet(txRows);
+        const wsSum = XLSX.utils.json_to_sheet(summaryRows);
+        XLSX.utils.book_append_sheet(wb, wsTx, 'Transactions');
+        XLSX.utils.book_append_sheet(wb, wsSum, 'Summary');
+        XLSX.writeFile(wb, `expense_income_ledger_${getPeriodSlug()}.xlsx`);
+        showToast(`Saved Excel (.xlsx) for ${getPeriodLabel()}`);
+      }
+
+      // Modal helpers
+      function openConfirmModal(title, desc, onConfirm) {
+        el('modal-title').textContent = title;
+        el('modal-desc').textContent = desc;
+        el('modal-edit-fields').classList.add('hidden');
+        el('modal-confirm').className = 'px-4 py-2 rounded-lg text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 transition';
+        el('modal-confirm').textContent = 'Delete';
+        modalAction = onConfirm;
+        el('modal-backdrop').classList.remove('hidden');
+      }
+
+      function openEditModal(item) {
+        editingId = item.id;
+        el('modal-title').textContent = 'Edit Entry';
+        el('modal-desc').textContent = '';
+        el('modal-edit-fields').classList.remove('hidden');
+        el('edit-type').value = item.type;
+        el('edit-date').value = item.date;
+        populateCategories(el('edit-category'), item.type, item.category);
+        el('edit-amount').value = item.amount;
+        el('edit-method').value = item.method;
+        el('edit-desc').value = item.desc;
+
+        el('modal-confirm').className = 'px-4 py-2 rounded-lg text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition';
+        el('modal-confirm').textContent = 'Save Changes';
+
+        modalAction = () => {
+          const amt = parseFloat(el('edit-amount').value);
+          const desc = el('edit-desc').value.trim();
+          if (!amt || amt <= 0 || !desc) {
+            showToast('Enter a valid amount and description', true);
+            return false;
+          }
+          const idx = entries.findIndex((x) => x.id === editingId);
+          if (idx !== -1) {
+            entries[idx] = {
+              ...entries[idx],
+              type: el('edit-type').value,
+              date: el('edit-date').value,
+              category: el('edit-category').value,
+              amount: amt,
+              method: el('edit-method').value,
+              desc
+            };
+            saveState();
+            renderAll();
+            showToast('Entry updated');
+          }
+          return true;
+        };
+        el('modal-backdrop').classList.remove('hidden');
+      }
+
+      function closeModal() {
+        el('modal-backdrop').classList.add('hidden');
+        modalAction = null;
+        editingId = null;
+      }
+
+      // Event Listeners
+      typeBtnExpense.addEventListener('click', () => setEntryType('expense'));
+      typeBtnIncome.addEventListener('click', () => setEntryType('income'));
+
+      el('edit-type').addEventListener('change', (e) => {
+        populateCategories(el('edit-category'), e.target.value);
+      });
+
+      el('entry-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const amount = parseFloat(entryAmount.value);
+        const desc = entryDesc.value.trim();
+        const date = entryDate.value || new Date().toISOString().slice(0, 10);
+
+        if (!amount || amount <= 0 || !desc) {
+          showToast('Please enter a valid amount and description', true);
+          return;
+        }
+
+        entries.push({
+          id: 'tx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          type: currentType,
+          date,
+          category: entryCategory.value,
+          method: entryMethod.value,
+          desc,
+          amount
+        });
+
+        saveState();
+        renderAll();
+        entryAmount.value = '';
+        entryDesc.value = '';
+        showToast(`${currentType === 'income' ? 'Income' : 'Expense'} added to ledger`);
+      });
+
+      el('ledger-tbody').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const id = btn.getAttribute('data-id');
+        const action = btn.getAttribute('data-action');
+        const item = entries.find((x) => x.id === id);
+        if (!item) return;
+
+        if (action === 'delete') {
+          openConfirmModal('Delete Entry', `Remove "${item.desc}" (${formatMoney(item.amount)})?`, () => {
+            entries = entries.filter((x) => x.id !== id);
+            saveState();
+            renderAll();
+            showToast('Entry deleted');
+            return true;
+          });
+        } else if (action === 'edit') {
+          openEditModal(item);
+        }
+      });
+
+      el('btn-clear-all').addEventListener('click', () => {
+        if (entries.length === 0) return;
+        openConfirmModal('Clear All Data', 'This will remove all entries from your ledger. Export to Excel or Notepad first if you want a backup.', () => {
+          entries = [];
+          saveState();
+          renderAll();
+          showToast('All entries cleared');
+          return true;
+        });
+      });
+
+      el('modal-cancel').addEventListener('click', closeModal);
+      el('modal-confirm').addEventListener('click', () => {
+        if (modalAction) {
+          const ok = modalAction();
+          if (ok !== false) closeModal();
+        }
+      });
+
+      currencySelect.addEventListener('change', (e) => {
+        currency = e.target.value;
+        saveState();
+        renderAll();
+      });
+
+      el('filter-search').addEventListener('input', renderTable);
+      el('filter-type').addEventListener('change', renderTable);
+      el('filter-sort').addEventListener('change', renderTable);
+      el('filter-date-from').addEventListener('change', () => {
+        const from = el('filter-date-from').value;
+        const to = el('filter-date-to').value;
+        if (from && to && from > to) {
+          showToast('"From" date is after "To" date', true);
+        }
+        renderAll();
+      });
+      el('filter-date-to').addEventListener('change', () => {
+        const from = el('filter-date-from').value;
+        const to = el('filter-date-to').value;
+        if (from && to && from > to) {
+          showToast('"From" date is after "To" date', true);
+        }
+        renderAll();
+      });
+      el('btn-clear-dates').addEventListener('click', () => {
+        el('filter-date-from').value = '';
+        el('filter-date-to').value = '';
+        renderAll();
+        showToast('Date filter cleared');
+      });
+
+      el('tab-btn-ledger').addEventListener('click', () => switchTab('ledger'));
+      el('tab-btn-notepad').addEventListener('click', () => switchTab('notepad'));
+      el('tab-btn-charts').addEventListener('click', () => switchTab('charts'));
+
+      el('btn-export-xlsx').addEventListener('click', exportExcel);
+      el('btn-export-txt').addEventListener('click', exportNotepad);
+      el('btn-download-notepad-tab').addEventListener('click', exportNotepad);
+      el('btn-export-csv').addEventListener('click', exportCSV);
+
+      el('btn-copy-notepad').addEventListener('click', () => {
+        const text = el('notepad-preview').value;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast('Notepad text copied')).catch(() => {
+            el('notepad-preview').select();
+            document.execCommand('copy');
+            showToast('Notepad text copied');
+          });
+        } else {
+          el('notepad-preview').select();
+          document.execCommand('copy');
+          showToast('Notepad text copied');
+        }
+      });
+
+      el('input-import-csv').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const lines = String(ev.target.result || '').split(/\r?\n/).filter((l) => l.trim());
+          let imported = 0;
+          lines.slice(1).forEach((line) => {
+            const cols = line.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g);
+            if (!cols || cols.length < 6) return;
+            const clean = (s) => s.replace(/^"|"$/g, '').replace(/""/g, '"').trim();
+            const date = clean(cols[0]);
+            const type = clean(cols[1]).toLowerCase() === 'income' ? 'income' : 'expense';
+            const category = clean(cols[2]) || 'Other';
+            const desc = clean(cols[3]) || 'Imported entry';
+            const method = clean(cols[4]) || 'UPI';
+            const amount = parseFloat(clean(cols[5]));
+            if (date && amount > 0) {
+              entries.push({ id: 'imp-' + Date.now() + '-' + imported, date, type, category, desc, method, amount });
+              imported++;
+            }
+          });
+          if (imported > 0) {
+            saveState();
+            renderAll();
+            showToast(`Imported ${imported} entries`);
+          } else {
+            showToast('No valid rows found in CSV', true);
+          }
+          e.target.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      // Init
+      entryDate.value = new Date().toISOString().slice(0, 10);
+      setEntryType('expense');
+      loadState();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
